@@ -22,17 +22,10 @@ Add the package to the `plugin` list of `~/.config/opencode/opencode.json`:
 { "plugins": ["token-eco"] }
 ```
 
-The plugin needs the program, which is built with `cargo` (Rust, for example
-through `rustup`). npm 12 does not run install scripts of packages until they
-are approved, so after installing, allow the build once:
-
-```sh
-npm install-scripts approve token-eco
-npm rebuild token-eco
-```
-
-Without the approval the plugin stays idle. The program can also be set with
-`TOKEN_ECO_BIN`.
+The first time OpenCode loads the plugin with no program installed, the plugin
+builds it with `cargo` (Rust, for example through `rustup`), in the background,
+which takes about a minute. Without Rust the plugin stays idle. The program can
+also be set with `TOKEN_ECO_BIN`, or installed by hand in `~/.local/bin`.
 
 ## Commands
 

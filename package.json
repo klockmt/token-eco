@@ -5,13 +5,35 @@
   "license": "MIT",
   "type": "module",
   "main": "index.js",
-  "files": ["index.js", "scripts", "src", "tests", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "README.md", "CHANGELOG.md", "LICENSE"],
+  "files": [
+    "index.js",
+    "src",
+    "tests",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "build.js"
+  ],
   "scripts": {
-    "postinstall": "node scripts/postinstall.mjs",
     "test": "node --test test/ && cargo test --quiet --locked && cargo clippy --quiet --locked --all-targets -- -D warnings"
   },
-  "keywords": ["opencode", "opencode-plugin", "tokens", "coding-agent"],
-  "repository": { "type": "git", "url": "git+https://github.com/klockmt/token-eco.git" },
-  "bugs": { "url": "https://github.com/klockmt/token-eco/issues" },
-  "engines": { "node": ">=18" }
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tokens",
+    "coding-agent"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/klockmt/token-eco.git"
+  },
+  "bugs": {
+    "url": "https://github.com/klockmt/token-eco/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }

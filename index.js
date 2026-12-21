@@ -1,5 +1,5 @@
 // OpenCode plugin: passes turns and tool results to the token-eco program
-// (tools/token-eco, Rust), which decides; this file only applies its answer:
+// (the Rust crate in this package), which decides; this file only applies its answer:
 // leave unused tools out of the request, add a note to a result that repeats a failure.
 // Any error leaves the request and the result as they were.
 import { spawnSync } from "node:child_process"
@@ -7,17 +7,20 @@ import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { startBuildIfMissing } from "./build.js"
 
 const TIMEOUT_MS = 1_000
-// bin/token-eco is written by scripts/postinstall.mjs when the package is installed
-const bundled = join(dirname(fileURLToPath(import.meta.url)), "bin/token-eco")
+// bin/token-eco is built into the package by build.js the first time the plugin loads
+const packageRoot = dirname(fileURLToPath(import.meta.url))
+const bundled = join(packageRoot, "bin/token-eco")
+const homeProgram = join(homedir(), ".local/bin/token-eco")
 const OUTPUT_TAIL = 20_000 // errors come last; the rest of a long log is not needed
 const INPUT_HEAD = 2_000
 
 // programPath(): TOKEN_ECO_BIN, else the program the package built, else ~/.local/bin
 export function programPath(env = process.env, builtPath = bundled) {
   if (env.TOKEN_ECO_BIN) return env.TOKEN_ECO_BIN
-  return existsSync(builtPath) ? builtPath : join(homedir(), ".local/bin/token-eco")
+  return existsSync(builtPath) ? builtPath : homeProgram
 }
 
 // ask(event): the program's reply, or {} when it is missing, slow or fails
@@ -62,6 +65,11 @@ export function addNote(event, note) {
 export default {
   id: "dotfiles.token-eco",
   async setup(ctx) {
+    try {
+      startBuildIfMissing({ root: packageRoot, bundled, homeProgram, env: process.env })
+    } catch {
+      // a failed build must not stop OpenCode: the plugin stays idle
+    }
     const places = new Map() // session id -> { repo, subagent }
     const drops = new Map() // session id -> tools left out, fixed while the session lives
     const prompted = new Set() // sessions with a new prompt and no request for it yet

@@ -1,6 +1,6 @@
 {
   "name": "token-eco",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenCode plugin: leaves unused tools out of new sessions and notes when a failure repeats in one turn",
   "license": "MIT",
   "type": "module",

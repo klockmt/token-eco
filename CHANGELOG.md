@@ -6,6 +6,8 @@ All notable changes to this project are listed here. The format follows
 
 ## [0.1.0] - 2026-12-21
 
+Tested: the unit tests of the program (`cargo test`) and of the plugin (`npm test`); a tarball installed in a clean folder, approved and built with npm 12; a live OpenCode 2.6.4 session with Claude Haiku, where the note reached the model on the third failure of the same command. The saving is not measured yet.
+
 ### Added
 
 - Tool pruning per repository: a tool unused over 10 prompts in at least 2

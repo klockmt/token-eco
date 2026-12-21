@@ -6,6 +6,8 @@ import { spawn as spawnChild } from "node:child_process"
 import { closeSync, existsSync, mkdirSync, openSync, statSync, unlinkSync } from "node:fs"
 import { dirname, join } from "node:path"
 
+// The end of cargo's stderr, kept so a failed build can say why.
+const STDERR_TAIL_CHARS = 2_000
 // A lock older than this was left by a killed process, not by a build still running.
 const STALE_LOCK_MS = 15 * 60_000
 
@@ -36,9 +38,15 @@ export function startBuildIfMissing({ root, bundled, homeProgram, env, spawn = s
     release()
     log(`token-eco: cannot run cargo (${error.code ?? error.message}); the plugin stays idle until a program is installed`)
   })
+  let stderr = ""
+  child.stderr.on("data", (chunk) => {
+    stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS)
+  })
   child.on("exit", (code) => {
     release()
-    if (code !== 0) log("token-eco: the build failed; the plugin stays idle. Run `cargo install` in the package folder to see why.")
+    if (code === 0) return
+    const lastLines = stderr.trim().split("\n").slice(-3).join(" | ")
+    log(`token-eco: the build failed, so the plugin stays idle. cargo said: ${lastLines || "(nothing)"}`)
   })
   return child
 }

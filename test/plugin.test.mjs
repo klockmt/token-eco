@@ -63,7 +63,9 @@ class FakeCargo {
   spawn = (command, args) => {
     this.calls.push([command, args])
     const child = new EventEmitter()
+    child.stderr = new EventEmitter()
     queueMicrotask(() => {
+      if (this.mode === "fail") child.stderr.emit("data", "warning: x\nerror: could not compile `token-eco`\n")
       if (this.mode === "missing") {
         child.emit("error", Object.assign(new Error("spawn cargo ENOENT"), { code: "ENOENT" }))
         return
@@ -154,7 +156,7 @@ test("a failed build is reported and releases the lock", async () => {
   const messages = []
   await finished(startBuildIfMissing({ ...paths, env: {}, spawn: new FakeCargo("fail").spawn, log: (m) => messages.push(m) }))
   assert.equal(existsSync(join(paths.root, "bin/.building")), false)
-  assert.match(messages[0], /the build failed/)
+  assert.match(messages[0], /the build failed, so the plugin stays idle\. cargo said: .*error: could not compile/)
 })
 
 test("tools the program names leave every request of the session", async () => {

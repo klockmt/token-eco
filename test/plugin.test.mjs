@@ -1,10 +1,10 @@
-// Tests for index.js with a stub OpenCode context and a fake program (the Rust
-// program has its own tests: cargo test). Run: npm test
 import assert from "node:assert/strict"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { EventEmitter } from "node:events"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import plugin, { addNote, programPath, toolResultOf, toolSizes } from "../index.js"
+import { startBuildIfMissing } from "../build.js"
 
 const tmp = mkdtempSync(join(tmpdir(), "token-eco-plugin-"))
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }))
@@ -52,6 +52,41 @@ const failedShell = () => ({
 })
 
 const tests = []
+
+// FakeCargo: stands in for `cargo install`. mode "build" writes the program into --root/bin,
+// "fail" exits 1, "missing" emits the error Node gives when cargo is not on PATH.
+class FakeCargo {
+  calls = []
+  constructor(mode) {
+    this.mode = mode
+  }
+  spawn = (command, args) => {
+    this.calls.push([command, args])
+    const child = new EventEmitter()
+    child.stderr = new EventEmitter()
+    queueMicrotask(() => {
+      if (this.mode === "fail") child.stderr.emit("data", "warning: x\nerror: could not compile `token-eco`\n")
+      if (this.mode === "missing") {
+        child.emit("error", Object.assign(new Error("spawn cargo ENOENT"), { code: "ENOENT" }))
+        return
+      }
+      if (this.mode === "build") {
+        const bin = join(args[args.indexOf("--root") + 1], "bin")
+        mkdirSync(bin, { recursive: true })
+        writeFileSync(join(bin, "token-eco"), "#!/bin/sh\n")
+      }
+      child.emit("exit", this.mode === "fail" ? 1 : 0)
+    })
+    return child
+  }
+}
+// buildPaths(name): a fresh package folder and the paths the plugin would use
+function buildPaths(name) {
+  const root = join(tmp, name)
+  mkdirSync(root, { recursive: true })
+  return { root, bundled: join(root, "bin/token-eco"), homeProgram: join(tmp, `${name}-home-token-eco`) }
+}
+const finished = (child) => new Promise((resolve) => child.on("exit", resolve).on("error", resolve))
 const test = (name, body) => tests.push([name, body])
 
 test("the program is the one named by TOKEN_ECO_BIN, then the built one, then ~/.local/bin", () => {
@@ -59,6 +94,69 @@ test("the program is the one named by TOKEN_ECO_BIN, then the built one, then ~/
   assert.equal(programPath({ TOKEN_ECO_BIN: "/x/named" }, built), "/x/named")
   assert.equal(programPath({}, built), built)
   assert.equal(programPath({}, join(tmp, "not-built")), join(homedir(), ".local/bin/token-eco"))
+})
+
+test("the first load builds the program when none is installed", async () => {
+  const paths = buildPaths("build")
+  const cargo = new FakeCargo("build")
+  const child = startBuildIfMissing({ ...paths, env: {}, spawn: cargo.spawn, log: () => {} })
+  await finished(child)
+  assert.equal(cargo.calls.length, 1)
+  assert.deepEqual(cargo.calls[0].slice(0, 2), ["cargo", ["install", "--path", paths.root, "--root", paths.root, "--locked", "--quiet"]])
+  assert.equal(existsSync(paths.bundled), true, "the program is in bin/")
+  assert.equal(existsSync(join(paths.root, "bin/.building")), false, "the lock is released")
+})
+
+test("nothing is built when a program is set, built or installed at ~/.local/bin", () => {
+  const paths = buildPaths("skip")
+  const cargo = new FakeCargo("build")
+  const options = { ...paths, spawn: cargo.spawn, log: () => {} }
+  assert.equal(startBuildIfMissing({ ...options, env: { TOKEN_ECO_BIN: "/x" } }), null)
+  writeFileSync(paths.homeProgram, "#!/bin/sh\n")
+  assert.equal(startBuildIfMissing({ ...options, env: {} }), null)
+  rmSync(paths.homeProgram)
+  mkdirSync(dirname(paths.bundled), { recursive: true })
+  writeFileSync(paths.bundled, "#!/bin/sh\n")
+  assert.equal(startBuildIfMissing({ ...options, env: {} }), null)
+  assert.equal(cargo.calls.length, 0)
+})
+
+test("a second load does not start a build while the first one runs", async () => {
+  const paths = buildPaths("locked")
+  const cargo = new FakeCargo("build")
+  const options = { ...paths, env: {}, spawn: cargo.spawn, log: () => {} }
+  const first = startBuildIfMissing(options)
+  assert.equal(startBuildIfMissing(options), null)
+  await finished(first)
+  assert.equal(cargo.calls.length, 1)
+})
+
+test("a lock left by a killed build does not block the next one", async () => {
+  const paths = buildPaths("stale")
+  mkdirSync(dirname(paths.bundled), { recursive: true })
+  writeFileSync(join(paths.root, "bin/.building"), "")
+  const old = new Date(Date.now() - 16 * 60_000)
+  utimesSync(join(paths.root, "bin/.building"), old, old)
+  const cargo = new FakeCargo("build")
+  await finished(startBuildIfMissing({ ...paths, env: {}, spawn: cargo.spawn, log: () => {} }))
+  assert.equal(existsSync(paths.bundled), true)
+})
+
+test("without cargo the plugin stays idle and says so", async () => {
+  const paths = buildPaths("nocargo")
+  const messages = []
+  await finished(startBuildIfMissing({ ...paths, env: {}, spawn: new FakeCargo("missing").spawn, log: (m) => messages.push(m) }))
+  assert.equal(existsSync(paths.bundled), false)
+  assert.equal(existsSync(join(paths.root, "bin/.building")), false, "the lock is released")
+  assert.match(messages[0], /cannot run cargo/)
+})
+
+test("a failed build is reported and releases the lock", async () => {
+  const paths = buildPaths("failed")
+  const messages = []
+  await finished(startBuildIfMissing({ ...paths, env: {}, spawn: new FakeCargo("fail").spawn, log: (m) => messages.push(m) }))
+  assert.equal(existsSync(join(paths.root, "bin/.building")), false)
+  assert.match(messages[0], /the build failed, so the plugin stays idle\. cargo said: .*error: could not compile/)
 })
 
 test("tools the program names leave every request of the session", async () => {
